@@ -61,8 +61,12 @@ class UserRepository(BaseRepository[User]):
         if flt.role:
             stmt = stmt.where(User.role == flt.role)
         if flt.q:
-            pattern = f"%{flt.q}%"
-            stmt = stmt.where(or_(User.full_name.ilike(pattern), User.email.ilike(pattern)))
+            stmt = stmt.where(
+                or_(
+                    User.full_name.icontains(flt.q, autoescape=True),
+                    User.email.icontains(flt.q, autoescape=True),
+                )
+            )
         return self.paginate(apply_sort(stmt, sort, self.sort_fields, User.id), params)
 
     def has_dependencies(self, user_id: int) -> bool:
@@ -87,7 +91,7 @@ class ProjectRepository(BaseRepository[Project]):
         if flt.owner_id:
             stmt = stmt.where(Project.owner_id == flt.owner_id)
         if flt.q:
-            stmt = stmt.where(Project.name.ilike(f"%{flt.q}%"))
+            stmt = stmt.where(Project.name.icontains(flt.q, autoescape=True))
         return self.paginate(apply_sort(stmt, sort, self.sort_fields, Project.id), params)
 
     def get_detail(self, project_id: int) -> Project | None:
@@ -126,8 +130,12 @@ class TaskRepository(BaseRepository[Task]):
         if flt.due_before:
             stmt = stmt.where(Task.due_date <= flt.due_before)
         if flt.q:
-            pattern = f"%{flt.q}%"
-            stmt = stmt.where(or_(Task.title.ilike(pattern), Task.description.ilike(pattern)))
+            stmt = stmt.where(
+                or_(
+                    Task.title.icontains(flt.q, autoescape=True),
+                    Task.description.icontains(flt.q, autoescape=True),
+                )
+            )
         return self.paginate(apply_sort(stmt, sort, self.sort_fields, Task.id), params)
 
     def due_soon(self, start: date, end: date, params: PageParams) -> tuple[list[Task], int]:

@@ -9,3 +9,4 @@ storage/
 reports/
 .env.*
 !.env.*.example
+certs/
