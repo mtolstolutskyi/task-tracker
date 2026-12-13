@@ -136,3 +136,34 @@ class Problem(BaseModel):
     detail: str = Field(examples=["Task 9999 not found"])
     instance: str = Field(examples=["/tasks/9999"])
     errors: list[FieldError] | None = None
+
+
+class HolidayRead(BaseModel):
+    date: date
+    name: str
+    local_name: str
+
+
+class HolidaysResponse(BaseModel):
+    year: int
+    country: str
+    source: str = Field(description="api, cache або stale-cache")
+    holidays: list[HolidayRead]
+
+
+class DayCheck(BaseModel):
+    date: date
+    is_weekend: bool
+    holiday: str | None
+    working_day: bool
+
+
+class JobRead(BaseModel):
+    id: str
+    kind: str
+    status: str
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    result: dict | None
+    error: str | None

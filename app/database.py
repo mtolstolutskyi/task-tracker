@@ -28,6 +28,10 @@ class Base(DeclarativeBase):
     pass
 
 
+def get_session_factory() -> sessionmaker:
+    return SessionLocal
+
+
 def get_session() -> Iterator[Session]:
     session = SessionLocal()
     try:
