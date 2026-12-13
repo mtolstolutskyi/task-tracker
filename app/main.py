@@ -1,12 +1,14 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
 from app.config import settings
-from app.docs import DESCRIPTION, TAGS
+from app.deps import current_user
+from app.docs import DESCRIPTION, TAGS, problems
 from app.errors import register_error_handlers
 from app.jobs import job_queue
-from app.routers import attachments, calendar, health, projects, reports, tasks, users
+from app.middleware import JWTAuthMiddleware
+from app.routers import attachments, auth, calendar, health, projects, reports, tasks, users
 
 
 @asynccontextmanager
@@ -18,7 +20,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.4.0",
+    version="0.5.0",
     description=DESCRIPTION,
     openapi_tags=TAGS,
     contact={"name": "Толстолуцький Михайло, КН-41Ф"},
@@ -28,10 +30,10 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.docs_enabled else None,
 )
 register_error_handlers(app)
+app.add_middleware(JWTAuthMiddleware)
 app.include_router(health.router)
-app.include_router(users.router)
-app.include_router(projects.router)
-app.include_router(tasks.router)
-app.include_router(attachments.router)
-app.include_router(reports.router)
-app.include_router(calendar.router)
+app.include_router(auth.router)
+
+protected = {"dependencies": [Depends(current_user)], "responses": problems(401)}
+for module in (users, projects, tasks, attachments, reports, calendar):
+    app.include_router(module.router, **protected)

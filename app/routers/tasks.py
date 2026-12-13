@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, Query, status
 
-from app.deps import get_task_service
+from app.deps import current_user, get_task_service
 from app.docs import problems
+from app.models import User
 from app.pagination import Page, PageParams, page_params
 from app.schemas import CommentCreate, CommentRead, TaskDetail, TaskRead, TaskUpdate
 from app.services.tasks import TaskService
@@ -78,9 +79,13 @@ def list_comments(task_id: int, service: TaskService = Depends(get_task_service)
     responses=problems(404, 422),
 )
 def add_comment(
-    task_id: int, data: CommentCreate, service: TaskService = Depends(get_task_service)
+    task_id: int,
+    data: CommentCreate,
+    user: User = Depends(current_user),
+    service: TaskService = Depends(get_task_service),
 ):
-    return service.add_comment(task_id, data)
+    """Автор коментаря - поточний користувач з токена."""
+    return service.add_comment(task_id, data, user.id)
 
 
 @router.delete(

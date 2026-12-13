@@ -1,15 +1,20 @@
-from fastapi import Depends
+from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.database import get_session
+from app.errors import UnauthorizedError
+from app.models import User
 from app.repositories import (
     AttachmentRepository,
     CommentRepository,
     ProjectRepository,
+    RefreshTokenRepository,
     TaskRepository,
     UserRepository,
 )
 from app.services.attachments import AttachmentService
+from app.services.auth import AuthService
 from app.services.projects import ProjectService
 from app.services.tasks import TaskService
 from app.services.users import UserService
@@ -44,3 +49,25 @@ def get_attachment_service(
     session: Session = Depends(get_session), storage: LocalStorage = Depends(get_storage)
 ) -> AttachmentService:
     return AttachmentService(AttachmentRepository(session), TaskRepository(session), storage)
+
+
+bearer = HTTPBearer(auto_error=False, description="Access-токен з POST /auth/login")
+
+
+def get_auth_service(session: Session = Depends(get_session)) -> AuthService:
+    return AuthService(UserRepository(session), RefreshTokenRepository(session))
+
+
+def get_claims(
+    request: Request, _credentials: HTTPAuthorizationCredentials | None = Depends(bearer)
+) -> dict:
+    claims = getattr(request.state, "claims", None)
+    if claims is None:
+        raise UnauthorizedError("Authentication required")
+    return claims
+
+
+def current_user(
+    claims: dict = Depends(get_claims), service: AuthService = Depends(get_auth_service)
+) -> User:
+    return service.authenticate(claims)

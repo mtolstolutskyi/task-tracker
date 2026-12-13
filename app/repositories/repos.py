@@ -1,10 +1,20 @@
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import case, exists, or_, select
+from sqlalchemy import case, exists, or_, select, update
 from sqlalchemy.orm import joinedload, selectinload
 
-from app.models import Attachment, Comment, Project, Task, TaskPriority, TaskStatus, User, UserRole
+from app.models import (
+    Attachment,
+    Comment,
+    Project,
+    RefreshToken,
+    Task,
+    TaskPriority,
+    TaskStatus,
+    User,
+    UserRole,
+)
 from app.pagination import PageParams
 from app.repositories.base import BaseRepository
 from app.sorting import apply_sort
@@ -173,3 +183,18 @@ class AttachmentRepository(BaseRepository[Attachment]):
             .where(Task.project_id == project_id)
         )
         return list(self.session.scalars(stmt))
+
+
+class RefreshTokenRepository(BaseRepository[RefreshToken]):
+    model = RefreshToken
+
+    def get(self, obj_id: str) -> RefreshToken | None:
+        return self.session.get(RefreshToken, obj_id)
+
+    def revoke_family(self, family: str, when: datetime) -> None:
+        self.session.execute(
+            update(RefreshToken)
+            .where(RefreshToken.family == family, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=when)
+        )
+        self.session.commit()

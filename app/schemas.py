@@ -1,6 +1,7 @@
 from datetime import date, datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
 
 from app.models import TaskPriority, TaskStatus, UserRole
 
@@ -9,10 +10,44 @@ class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+def check_password(value: str) -> str:
+    if len(value.encode()) > 72:
+        raise ValueError("Password is too long (max 72 bytes)")
+    if value.isdigit() or value.isalpha():
+        raise ValueError("Password must contain letters and digits")
+    return value
+
+
+Password = Annotated[str, Field(min_length=8), AfterValidator(check_password)]
+
+
 class UserCreate(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=120)
+    password: Password
     role: UserRole = UserRole.member
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    full_name: str = Field(min_length=2, max_length=120)
+    password: Password
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=200)
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=10)
+
+
+class TokenPair(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int = Field(description="Час життя access-токена, секунд")
 
 
 class UserUpdate(BaseModel):
@@ -92,7 +127,6 @@ class ProjectDetail(ProjectRead):
 
 
 class CommentCreate(BaseModel):
-    author_id: int = Field(gt=0)
     body: str = Field(min_length=1, max_length=2000)
 
 

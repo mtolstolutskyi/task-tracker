@@ -4,6 +4,7 @@ from app.pagination import PageParams
 from app.repositories import UserRepository
 from app.repositories.repos import UserFilter
 from app.schemas import UserCreate, UserUpdate
+from app.security import hash_password
 
 
 class UserService:
@@ -22,14 +23,15 @@ class UserService:
         return user
 
     def create_user(self, data: UserCreate) -> User:
-        self._ensure_email_free(data.email)
-        return self.repo.add(User(**data.model_dump()))
+        self.ensure_email_free(data.email)
+        fields = data.model_dump(exclude={"password"})
+        return self.repo.add(User(**fields, password_hash=hash_password(data.password)))
 
     def update_user(self, user_id: int, data: UserUpdate) -> User:
         user = self.get_user(user_id)
         changes = data.model_dump(exclude_unset=True, exclude_none=True)
         if "email" in changes and changes["email"] != user.email:
-            self._ensure_email_free(changes["email"])
+            self.ensure_email_free(changes["email"])
         for field, value in changes.items():
             setattr(user, field, value)
         return self.repo.save(user)
@@ -42,6 +44,6 @@ class UserService:
             )
         self.repo.delete(user)
 
-    def _ensure_email_free(self, email: str) -> None:
+    def ensure_email_free(self, email: str) -> None:
         if self.repo.get_by_email(email):
             raise ConflictError(f"Email {email} is already registered")

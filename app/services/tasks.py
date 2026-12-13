@@ -78,10 +78,11 @@ class TaskService:
         self.get_task(task_id)
         return self.comments.list_for_task(task_id)
 
-    def add_comment(self, task_id: int, data: CommentCreate) -> Comment:
+    def add_comment(self, task_id: int, data: CommentCreate, author_id: int) -> Comment:
         self.get_task(task_id)
-        self._ensure_user(data.author_id, "Author")
-        comment = self.comments.add(Comment(task_id=task_id, **data.model_dump()))
+        comment = self.comments.add(
+            Comment(task_id=task_id, author_id=author_id, **data.model_dump())
+        )
         self.comments.session.refresh(comment, ["author"])
         return comment
 
