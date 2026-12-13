@@ -4,7 +4,7 @@ from sqlalchemy import event
 
 
 def test_health(client):
-    assert client.get("/health").json() == {"status": "ok", "database": "ok"}
+    assert client.get("/health").json() == {"status": "ok", "database": "ok", "env": "dev"}
 
 
 def test_user_crud(client):
