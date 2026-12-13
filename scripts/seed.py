@@ -7,6 +7,7 @@ from app.database import SessionLocal
 from app.models import (
     Attachment,
     Comment,
+    OAuthAccount,
     Project,
     RefreshToken,
     Task,
@@ -57,7 +58,7 @@ TASKS = [
 def run() -> None:
     random.seed(41)
     with SessionLocal() as session:
-        for model in (RefreshToken, Attachment, Comment, Task, Project, User):
+        for model in (OAuthAccount, RefreshToken, Attachment, Comment, Task, Project, User):
             session.execute(delete(model))
         password_hash = hash_password(DEMO_PASSWORD)
         users = [

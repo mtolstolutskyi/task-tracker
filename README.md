@@ -57,6 +57,12 @@ uvicorn app.main:app --reload
 | `CORS_ORIGINS` | дозволені джерела клієнта через кому (у `prod` без `*`) | `http://localhost:5173,http://127.0.0.1:5173` |
 | `FORCE_HTTPS` | перенаправляти HTTP на HTTPS і завжди віддавати HSTS | `false` |
 | `HSTS_SECONDS` | `max-age` для `Strict-Transport-Security` | `31536000` |
+| `JWT_SECRET_PREVIOUS` | попередній ключ JWT на час ротації | порожньо |
+| `MAX_REQUEST_MB` | максимальний розмір тіла запиту, МБ | `6` |
+| `GITHUB_CLIENT_ID` | Client ID OAuth-застосунку GitHub | порожньо (вхід через GitHub вимкнено) |
+| `GITHUB_CLIENT_SECRET` | Client secret OAuth-застосунку GitHub | порожньо |
+| `GITHUB_REDIRECT_URI` | адреса повернення, така сама, як у налаштуваннях OAuth App | `http://127.0.0.1:8000/auth/github/callback` |
+| `GITHUB_AUTHORIZE_URL`, `GITHUB_TOKEN_URL`, `GITHUB_API_URL` | адреси GitHub (змінюються лише для локальної заглушки) | адреси github.com |
 
 Запуск у режимі prod: `$env:APP_ENV="prod"; uvicorn app.main:app`, налаштування беруться з `.env.prod`.
 
@@ -91,10 +97,11 @@ app/
   storage.py        збереження файлів на диску
   jobs.py           черга фонових задач (окремий потік)
   reports.py        формування CSV-звіту по проєкту
-  integrations/     клієнт зовнішнього сервісу свят
+  integrations/     клієнти зовнішніх сервісів: календар свят, GitHub OAuth
   security.py       хешування паролів, створення і перевірка JWT
   middleware.py     перевірка access-токена, заголовки безпеки
   permissions.py    правила доступу до проєктів і задач
+  services/oauth.py вхід через GitHub
 migrations/         міграції Alembic
 docs/               ER-діаграма
 scripts/            демо-дані і перевірка N+1
@@ -112,6 +119,7 @@ tests/              тести API
 - `tasks` - задачі проєкту: статус `todo / in_progress / done`, пріоритет, виконавець `assignee_id -> users`, термін
 - `comments` - коментарі до задач, автор `author_id -> users`
 - `refresh_tokens` - видані refresh-токени (сеанси): `family` об'єднує ланцюжок оновлень одного входу, `revoked_at` - відкликання
+- `oauth_accounts` - прив'язка користувача до облікового запису GitHub (`provider`, `provider_user_id`, `login`)
 - `attachments` - файли задач: оригінальна назва, тип, розмір, ключ у сховищі
 
 ## Етапи
@@ -294,3 +302,60 @@ uvicorn app.main:app --port 8443 --ssl-keyfile certs\key.pem --ssl-certfile cert
 ```
 
 У продакшні TLS зазвичай завершує reverse proxy (nginx, Caddy), тоді застосунок запускається з `--proxy-headers --forwarded-allow-ips=<адреса проксі>`, а `FORCE_HTTPS=true` вмикає перенаправлення HTTP на HTTPS і HSTS.
+
+### Етап 7. Вхід через GitHub (OAuth 2.0), секрети та валідація
+
+Вхід через GitHub за схемою authorization code flow:
+
+| Метод | Шлях | Опис |
+|---|---|---|
+| GET | `/auth/github/login` | перенаправлення на сторінку дозволу GitHub |
+| GET | `/auth/github/callback` | GitHub повертає сюди `code` і `state`, відповідь - пара токенів трекера |
+
+1. `/auth/github/login` генерує випадковий `state` і PKCE `code_verifier`, кладе їх у підписаний cookie `oauth_state` (HttpOnly, SameSite=Lax, 10 хвилин, лише для `/auth/github`) і перенаправляє на GitHub з `client_id`, `redirect_uri`, `scope=read:user user:email`, `state`, `code_challenge` (SHA-256).
+2. Користувач погоджується, GitHub перенаправляє на `/auth/github/callback?code=...&state=...`.
+3. Сервер звіряє `state` з cookie (захист від CSRF при вході), обмінює `code` на токен GitHub разом із `client_secret` і `code_verifier` (запит сервер-сервер, секрет не потрапляє в браузер), читає `/user` і `/user/emails`.
+4. Користувача шукаємо за прив'язкою `oauth_accounts`, далі за підтвердженим основним email; якщо немає - створюємо з роллю `member` без пароля. Видається звичайна пара access/refresh, далі все як на етапі 5.
+
+Налаштування з GitHub: Settings -> Developer settings -> OAuth Apps -> New OAuth App, Homepage URL `http://127.0.0.1:8000`, Authorization callback URL `http://127.0.0.1:8000/auth/github/callback`. Client ID і згенерований Client secret записати в `.env` (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`), після цього відкрити в браузері http://127.0.0.1:8000/auth/github/login.
+
+Для перевірки без інтернету є локальна заглушка GitHub з тими самими ендпоінтами:
+
+```powershell
+python -m scripts.github_stub            # http://127.0.0.1:9000
+copy .env.github-stub.example .env.dev   # адреси GitHub -> заглушка
+uvicorn app.main:app --port 8000
+```
+
+Секрети:
+
+- у коді немає жодного секрету: `JWT_SECRET`, `GITHUB_CLIENT_SECRET` читаються лише зі змінних оточення або файлу `.env`, який є в `.gitignore`; у git лише приклади без значень
+- у налаштуваннях секрети мають тип `SecretStr`, тому не потрапляють у логи і `repr`
+- у `prod` застосунок не стартує з ключем JWT для розробки, з ключем коротшим за 32 символи або з `CORS_ORIGINS=*`
+- зберігання: на сервері - змінні оточення сервісу (systemd `EnvironmentFile` з правами 600) або менеджер секретів хостингу (GitHub Actions secrets, Docker secrets, Vault); у репозиторії - ніколи
+- ротація ключа JWT без розлогінення всіх: новий ключ у `JWT_SECRET`, старий у `JWT_SECRET_PREVIOUS`; нові токени підписуються новим ключем, старі ще приймаються; через `REFRESH_TOKEN_DAYS` днів `JWT_SECRET_PREVIOUS` прибрати. Якщо ключ витік - змінити без `JWT_SECRET_PREVIOUS`, усі сеанси закінчаться одразу
+- ротація `GITHUB_CLIENT_SECRET`: на сторінці OAuth App згенерувати новий секрет, замінити змінну, перезапустити, видалити старий секрет на GitHub
+- в OAuth-потоці токен GitHub ніде не зберігається, використовується один раз для читання профілю
+
+Валідація вхідних даних:
+
+- розмір тіла запиту обмежено `MAX_REQUEST_MB` (413): перевіряється `Content-Length`, а якщо його немає - тіло рахується під час читання; розмір файлів окремо обмежено `MAX_UPLOAD_MB`
+- mass assignment: усі вхідні схеми мають `extra="forbid"`, тому поля, яких немає в схемі (`role` при реєстрації, `author_id` у коментарі, `project_id` чи `password_hash` у PATCH), дають 422, а не тихо записуються; поля для запису сервіси беруть лише зі схем
+- рядкові поля й параметри мають межі довжини, пробіли на краях обрізаються
+- помилки без внутрішніх деталей: на непередбачену помилку клієнт отримує 500 з загальним текстом і `error_id`, а повний traceback з тим самим `error_id` пишеться в лог сервера; помилки GitHub і календаря переписуються на зрозумілі повідомлення без тексту винятків
+
+Чек-лист захищеності:
+
+- [x] паролі лише як хеш bcrypt
+- [x] короткий access-токен, ротація refresh-токенів, відкликання сеансу при виході і при повторному використанні refresh-токена
+- [x] алгоритм JWT фіксований (HS256), токен з `alg=none` або чужим ключем відхиляється
+- [x] перевірка ролі і належності ресурсу, 401 і 403 розділені
+- [x] CORS лише для відомих джерел, без cookie
+- [x] заголовки безпеки, HSTS, готовність до HTTPS
+- [x] OAuth: `state` у підписаному HttpOnly cookie, PKCE, секрет лише на сервері, вхід тільки з підтвердженим email
+- [x] секрети поза кодом, перевірка налаштувань для `prod`, процедура ротації
+- [x] обмеження розміру запиту і файлів, перевірка типу файлів за вмістом
+- [x] захист від mass assignment, екранування пошуку, параметризовані SQL-запити
+- [x] відповіді на помилки без внутрішніх деталей
+
+Тести: `pytest` - 71 тест, з них етап 7 перевіряє повний вхід через GitHub на імітації сервера GitHub (`httpx.MockTransport`), підробку `state`, неправильний `code` і `code_verifier`, відмову користувача, недоступність GitHub, mass assignment, ліміт тіла з `Content-Length` і без нього, приховування деталей 500, ротацію ключа JWT і перевірку налаштувань `prod`.
