@@ -7,6 +7,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from app.models import (
     Attachment,
     Comment,
+    OAuthAccount,
     Project,
     RefreshToken,
     Task,
@@ -206,3 +207,18 @@ class RefreshTokenRepository(BaseRepository[RefreshToken]):
             .values(revoked_at=when)
         )
         self.session.commit()
+
+
+class OAuthAccountRepository(BaseRepository[OAuthAccount]):
+    model = OAuthAccount
+
+    def find(self, provider: str, provider_user_id: str) -> OAuthAccount | None:
+        stmt = (
+            select(OAuthAccount)
+            .where(
+                OAuthAccount.provider == provider,
+                OAuthAccount.provider_user_id == provider_user_id,
+            )
+            .options(joinedload(OAuthAccount.user))
+        )
+        return self.session.scalar(stmt)
