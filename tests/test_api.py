@@ -89,6 +89,7 @@ def test_project_list_has_no_n_plus_one(client, engine):
                 json={
                     "email": f"o{n_projects}_{i}@example.com",
                     "full_name": "Owner",
+                    "role": "project_manager",
                     "password": "Secret123",
                 },
             ).json()

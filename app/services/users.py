@@ -1,6 +1,7 @@
-from app.errors import ConflictError, NotFoundError
+from app.errors import ConflictError, ForbiddenError, NotFoundError
 from app.models import User
 from app.pagination import PageParams
+from app.permissions import is_admin
 from app.repositories import UserRepository
 from app.repositories.repos import UserFilter
 from app.schemas import UserCreate, UserUpdate
@@ -27,9 +28,14 @@ class UserService:
         fields = data.model_dump(exclude={"password"})
         return self.repo.add(User(**fields, password_hash=hash_password(data.password)))
 
-    def update_user(self, user_id: int, data: UserUpdate) -> User:
+    def update_user(self, user_id: int, data: UserUpdate, actor: User) -> User:
         user = self.get_user(user_id)
         changes = data.model_dump(exclude_unset=True, exclude_none=True)
+        if not is_admin(actor):
+            if actor.id != user_id:
+                raise ForbiddenError("You can edit only your own profile")
+            if "role" in changes:
+                raise ForbiddenError("Only admin can change roles")
         if "email" in changes and changes["email"] != user.email:
             self.ensure_email_free(changes["email"])
         for field, value in changes.items():

@@ -3,8 +3,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.database import get_session
-from app.errors import UnauthorizedError
-from app.models import User
+from app.errors import ForbiddenError, UnauthorizedError
+from app.models import User, UserRole
 from app.repositories import (
     AttachmentRepository,
     CommentRepository,
@@ -71,3 +71,12 @@ def current_user(
     claims: dict = Depends(get_claims), service: AuthService = Depends(get_auth_service)
 ) -> User:
     return service.authenticate(claims)
+
+
+def require_roles(*roles: UserRole):
+    def dependency(user: User = Depends(current_user)) -> User:
+        if user.role not in roles:
+            raise ForbiddenError(f"This action requires role: {', '.join(roles)}")
+        return user
+
+    return dependency

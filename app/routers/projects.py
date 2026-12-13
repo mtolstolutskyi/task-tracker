@@ -2,9 +2,9 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, Query, status
 
-from app.deps import get_project_service, get_task_service
+from app.deps import current_user, get_project_service, get_task_service, require_roles
 from app.docs import problems
-from app.models import TaskPriority, TaskStatus
+from app.models import TaskPriority, TaskStatus, User, UserRole
 from app.pagination import Page, PageParams, page_params
 from app.repositories.repos import ProjectFilter, TaskFilter
 from app.schemas import (
@@ -44,11 +44,16 @@ def list_projects(
     response_model=ProjectDetail,
     status_code=status.HTTP_201_CREATED,
     summary="Створити проєкт",
-    responses=problems(422),
+    responses=problems(403, 422),
 )
-def create_project(data: ProjectCreate, service: ProjectService = Depends(get_project_service)):
-    """Власник `owner_id` має існувати, інакше 422."""
-    return service.create_project(data)
+def create_project(
+    data: ProjectCreate,
+    actor: User = Depends(require_roles(UserRole.admin, UserRole.project_manager)),
+    service: ProjectService = Depends(get_project_service),
+):
+    """Ролі admin і project_manager. Власником стає поточний користувач; admin може вказати
+    іншого власника з роллю project_manager."""
+    return service.create_project(data, actor)
 
 
 @router.get(
@@ -66,25 +71,31 @@ def get_project(project_id: int, service: ProjectService = Depends(get_project_s
     "/{project_id}",
     response_model=ProjectDetail,
     summary="Змінити проєкт",
-    responses=problems(404, 422),
+    responses=problems(403, 404, 422),
 )
 def update_project(
     project_id: int,
     data: ProjectUpdate,
+    actor: User = Depends(current_user),
     service: ProjectService = Depends(get_project_service),
 ):
-    return service.update_project(project_id, data)
+    """Власник проєкту або admin. Змінити власника може лише admin."""
+    return service.update_project(project_id, data, actor)
 
 
 @router.delete(
     "/{project_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Видалити проєкт",
-    responses=problems(404),
+    responses=problems(403, 404),
 )
-def delete_project(project_id: int, service: ProjectService = Depends(get_project_service)):
-    """Разом із проєктом видаляються всі його задачі, коментарі та файли."""
-    service.delete_project(project_id)
+def delete_project(
+    project_id: int,
+    actor: User = Depends(current_user),
+    service: ProjectService = Depends(get_project_service),
+):
+    """Власник проєкту або admin. Разом із проєктом видаляються задачі, коментарі та файли."""
+    service.delete_project(project_id, actor)
 
 
 @router.get(
@@ -117,10 +128,13 @@ def list_project_tasks(
     response_model=TaskDetail,
     status_code=status.HTTP_201_CREATED,
     summary="Створити задачу",
-    responses=problems(404, 422),
+    responses=problems(403, 404, 422),
 )
 def create_task(
-    project_id: int, data: TaskCreate, service: TaskService = Depends(get_task_service)
+    project_id: int,
+    data: TaskCreate,
+    actor: User = Depends(current_user),
+    service: TaskService = Depends(get_task_service),
 ):
-    """Виконавець має існувати, термін не може бути в минулому."""
-    return service.create_task(project_id, data)
+    """Власник проєкту або admin. Виконавець має існувати, термін не може бути в минулому."""
+    return service.create_task(project_id, data, actor)

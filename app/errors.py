@@ -24,6 +24,11 @@ class UnauthorizedError(AppError):
     headers = {"WWW-Authenticate": "Bearer"}
 
 
+class ForbiddenError(AppError):
+    status_code = 403
+    error_type = "forbidden"
+
+
 class NotFoundError(AppError):
     status_code = 404
     error_type = "not-found"

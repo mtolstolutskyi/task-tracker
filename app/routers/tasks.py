@@ -41,22 +41,31 @@ def get_task(task_id: int, service: TaskService = Depends(get_task_service)):
     "/tasks/{task_id}",
     response_model=TaskDetail,
     summary="Змінити задачу",
-    responses=problems(404, 422),
+    responses=problems(403, 404, 422),
 )
-def update_task(task_id: int, data: TaskUpdate, service: TaskService = Depends(get_task_service)):
-    """Змінюються лише передані поля, наприклад `{"status": "done"}`."""
-    return service.update_task(task_id, data)
+def update_task(
+    task_id: int,
+    data: TaskUpdate,
+    actor: User = Depends(current_user),
+    service: TaskService = Depends(get_task_service),
+):
+    """Власник проєкту або admin змінюють будь-які поля, виконавець - лише `status`."""
+    return service.update_task(task_id, data, actor)
 
 
 @router.delete(
     "/tasks/{task_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Видалити задачу",
-    responses=problems(404),
+    responses=problems(403, 404),
 )
-def delete_task(task_id: int, service: TaskService = Depends(get_task_service)):
-    """Разом із задачею видаляються її коментарі та файли."""
-    service.delete_task(task_id)
+def delete_task(
+    task_id: int,
+    actor: User = Depends(current_user),
+    service: TaskService = Depends(get_task_service),
+):
+    """Власник проєкту або admin. Разом із задачею видаляються коментарі та файли."""
+    service.delete_task(task_id, actor)
 
 
 @router.get(
@@ -93,7 +102,12 @@ def add_comment(
     status_code=status.HTTP_204_NO_CONTENT,
     tags=["comments"],
     summary="Видалити коментар",
-    responses=problems(404),
+    responses=problems(403, 404),
 )
-def delete_comment(comment_id: int, service: TaskService = Depends(get_task_service)):
-    service.delete_comment(comment_id)
+def delete_comment(
+    comment_id: int,
+    actor: User = Depends(current_user),
+    service: TaskService = Depends(get_task_service),
+):
+    """Автор коментаря, власник проєкту або admin."""
+    service.delete_comment(comment_id, actor)

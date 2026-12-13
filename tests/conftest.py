@@ -145,7 +145,12 @@ def client(api, admin):
 def owner(client):
     return client.post(
         "/users",
-        json={"email": "pm@example.com", "full_name": "Project Manager", "password": PASSWORD},
+        json={
+            "email": "pm@example.com",
+            "full_name": "Project Manager",
+            "password": PASSWORD,
+            "role": "project_manager",
+        },
     ).json()
 
 

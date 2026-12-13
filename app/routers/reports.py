@@ -6,11 +6,13 @@ from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
 from app.database import get_session_factory
-from app.deps import get_project_service
+from app.deps import current_user, get_project_service
 from app.docs import problems
 from app.errors import ConflictError, NotFoundError
 from app.integrations.holidays import HolidayClient, get_holiday_client
 from app.jobs import Job, JobQueue, JobStatus, get_job_queue
+from app.models import User
+from app.permissions import ensure_project_manager
 from app.reports import build_project_report
 from app.schemas import JobRead
 from app.services.projects import ProjectService
@@ -28,11 +30,12 @@ def job_view(job: Job) -> dict:
     response_model=JobRead,
     status_code=status.HTTP_202_ACCEPTED,
     summary="Запустити формування звіту по проєкту",
-    responses=problems(404),
+    responses=problems(403, 404),
 )
 def start_report(
     project_id: int,
     response: Response,
+    actor: User = Depends(current_user),
     projects: ProjectService = Depends(get_project_service),
     jobs: JobQueue = Depends(get_job_queue),
     session_factory: sessionmaker = Depends(get_session_factory),
@@ -40,9 +43,10 @@ def start_report(
 ):
     """
     Звіт (CSV із задачами і позначкою, чи термін припадає на вихідний або свято) формується
-    у фоновому потоці. Відповідь 202 приходить одразу, стан видно на `GET /jobs/{id}`.
+    у фоновому потоці. Запускати може власник проєкту або admin. Відповідь 202 приходить
+    одразу, стан видно на `GET /jobs/{id}`.
     """
-    projects.get_project(project_id)
+    ensure_project_manager(actor, projects.get_project(project_id))
     job = jobs.submit(
         "project_report",
         build_project_report,
