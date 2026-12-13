@@ -120,6 +120,18 @@ class TaskRepository(BaseRepository[Task]):
             stmt = stmt.where(or_(Task.title.ilike(pattern), Task.description.ilike(pattern)))
         return self.paginate(apply_sort(stmt, sort, self.sort_fields, Task.id), params)
 
+    def due_soon(self, start: date, end: date, params: PageParams) -> tuple[list[Task], int]:
+        return self.paginate(self.due_soon_query(start, end), params)
+
+    @staticmethod
+    def due_soon_query(start: date, end: date):
+        return (
+            select(Task)
+            .where(Task.due_date.between(start, end), Task.status != TaskStatus.done)
+            .options(joinedload(Task.assignee))
+            .order_by(Task.due_date, Task.status)
+        )
+
     def get_detail(self, task_id: int) -> Task | None:
         stmt = (
             select(Task)

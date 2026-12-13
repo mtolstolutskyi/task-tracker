@@ -1,11 +1,28 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.deps import get_task_service
 from app.docs import problems
-from app.schemas import CommentCreate, CommentRead, TaskDetail, TaskUpdate
+from app.pagination import Page, PageParams, page_params
+from app.schemas import CommentCreate, CommentRead, TaskDetail, TaskRead, TaskUpdate
 from app.services.tasks import TaskService
 
 router = APIRouter(tags=["tasks"])
+
+
+@router.get(
+    "/tasks/due-soon",
+    response_model=Page[TaskRead],
+    summary="Незавершені задачі з наближенням терміну",
+    responses=problems(422),
+)
+def due_soon(
+    days: int = Query(7, ge=0, le=365, description="Скільки днів від сьогодні"),
+    params: PageParams = Depends(page_params),
+    service: TaskService = Depends(get_task_service),
+):
+    """Задачі всіх проєктів, у яких термін у найближчі `days` днів, а статус не `done`."""
+    items, total = service.due_soon(days, params)
+    return Page.build(items, total, params)
 
 
 @router.get(

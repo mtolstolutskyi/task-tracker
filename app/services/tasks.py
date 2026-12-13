@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from app.errors import NotFoundError, UnprocessableError
 from app.models import Comment, Task
@@ -34,6 +34,10 @@ class TaskService:
     ) -> tuple[list[Task], int]:
         self._ensure_project(project_id)
         return self.repo.search(project_id, flt, params, sort)
+
+    def due_soon(self, days: int, params: PageParams) -> tuple[list[Task], int]:
+        today = date.today()
+        return self.repo.due_soon(today, today + timedelta(days=days), params)
 
     def get_task(self, task_id: int) -> Task:
         task = self.repo.get_detail(task_id)
