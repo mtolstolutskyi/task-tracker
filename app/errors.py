@@ -11,10 +11,17 @@ PROBLEM_JSON = "application/problem+json"
 class AppError(Exception):
     status_code = 400
     error_type = "bad-request"
+    headers: dict[str, str] | None = None
 
     def __init__(self, detail: str):
         super().__init__(detail)
         self.detail = detail
+
+
+class UnauthorizedError(AppError):
+    status_code = 401
+    error_type = "unauthorized"
+    headers = {"WWW-Authenticate": "Bearer"}
 
 
 class NotFoundError(AppError):
@@ -32,7 +39,14 @@ class UnprocessableError(AppError):
     error_type = "unprocessable"
 
 
-def problem(request: Request, status: int, error_type: str, detail: str, **extra) -> JSONResponse:
+def problem(
+    request: Request,
+    status: int,
+    error_type: str,
+    detail: str,
+    headers: dict[str, str] | None = None,
+    **extra,
+) -> JSONResponse:
     body = {
         "type": f"/problems/{error_type}",
         "title": HTTPStatus(status).phrase,
@@ -41,11 +55,11 @@ def problem(request: Request, status: int, error_type: str, detail: str, **extra
         "instance": request.url.path,
         **extra,
     }
-    return JSONResponse(body, status_code=status, media_type=PROBLEM_JSON)
+    return JSONResponse(body, status_code=status, media_type=PROBLEM_JSON, headers=headers)
 
 
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
-    return problem(request, exc.status_code, exc.error_type, exc.detail)
+    return problem(request, exc.status_code, exc.error_type, exc.detail, exc.headers)
 
 
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -61,7 +75,8 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
 
 async def http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     error_type = HTTPStatus(exc.status_code).phrase.lower().replace(" ", "-")
-    return problem(request, exc.status_code, error_type, str(exc.detail))
+    headers = getattr(exc, "headers", None)
+    return problem(request, exc.status_code, error_type, str(exc.detail), headers)
 
 
 async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:

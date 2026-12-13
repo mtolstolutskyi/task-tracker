@@ -1,10 +1,11 @@
 import os
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 APP_ENV = os.getenv("APP_ENV", "dev")
+DEV_JWT_SECRET = "dev-only-secret-not-for-production-0000"
 
 
 class Settings(BaseSettings):
@@ -24,11 +25,21 @@ class Settings(BaseSettings):
     external_timeout: float = 3.0
     external_retries: int = 2
     holidays_cache_ttl: int = 24 * 3600
+    jwt_secret: SecretStr = SecretStr(DEV_JWT_SECRET)
+    jwt_algorithm: str = "HS256"
+    jwt_issuer: str = "task-tracker"
+    access_token_minutes: int = 15
+    refresh_token_days: int = 7
+    bcrypt_rounds: int = 12
 
     @model_validator(mode="after")
     def check_prod(self) -> "Settings":
+        if len(self.jwt_secret.get_secret_value()) < 32:
+            raise ValueError("JWT_SECRET must be at least 32 characters")
         if self.app_env == "prod" and self.sql_echo:
             raise ValueError("SQL_ECHO must be disabled in prod")
+        if self.app_env == "prod" and self.jwt_secret.get_secret_value() == DEV_JWT_SECRET:
+            raise ValueError("Set JWT_SECRET for prod")
         return self
 
     @property
