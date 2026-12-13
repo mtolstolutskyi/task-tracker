@@ -30,8 +30,10 @@ router = APIRouter(prefix="/projects", tags=["projects"])
 )
 def list_projects(
     owner_id: int | None = Query(None, gt=0),
-    q: str | None = Query(None, min_length=2, description="Пошук за назвою"),
-    sort: str | None = Query(None, description="Напр.: name, -created_at, -tasks_count"),
+    q: str | None = Query(None, min_length=2, max_length=100, description="Пошук за назвою"),
+    sort: str | None = Query(
+        None, max_length=100, description="Напр.: name, -created_at, -tasks_count"
+    ),
     params: PageParams = Depends(page_params),
     service: ProjectService = Depends(get_project_service),
 ):
@@ -110,8 +112,8 @@ def list_project_tasks(
     priority: TaskPriority | None = None,
     assignee_id: int | None = Query(None, gt=0),
     due_before: date | None = None,
-    q: str | None = Query(None, min_length=2, description="Пошук у назві та описі"),
-    sort: str | None = Query(None, description="Напр.: -priority, due_date, title"),
+    q: str | None = Query(None, min_length=2, max_length=100, description="Пошук у назві та описі"),
+    sort: str | None = Query(None, max_length=100, description="Напр.: -priority, due_date, title"),
     params: PageParams = Depends(page_params),
     service: TaskService = Depends(get_task_service),
 ):

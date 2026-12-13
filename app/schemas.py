@@ -10,6 +10,10 @@ class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class InputModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
 def check_password(value: str) -> str:
     if len(value.encode()) > 72:
         raise ValueError("Password is too long (max 72 bytes)")
@@ -21,25 +25,25 @@ def check_password(value: str) -> str:
 Password = Annotated[str, Field(min_length=8), AfterValidator(check_password)]
 
 
-class UserCreate(BaseModel):
+class UserCreate(InputModel):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=120)
     password: Password
     role: UserRole = UserRole.member
 
 
-class RegisterRequest(BaseModel):
+class RegisterRequest(InputModel):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=120)
     password: Password
 
 
-class LoginRequest(BaseModel):
+class LoginRequest(InputModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=200)
 
 
-class RefreshRequest(BaseModel):
+class RefreshRequest(InputModel):
     refresh_token: str = Field(min_length=10)
 
 
@@ -50,7 +54,7 @@ class TokenPair(BaseModel):
     expires_in: int = Field(description="Час життя access-токена, секунд")
 
 
-class UserUpdate(BaseModel):
+class UserUpdate(InputModel):
     email: EmailStr | None = None
     full_name: str | None = Field(None, min_length=2, max_length=120)
     role: UserRole | None = None
@@ -70,13 +74,13 @@ class UserRead(ORMModel):
     created_at: datetime
 
 
-class ProjectCreate(BaseModel):
+class ProjectCreate(InputModel):
     name: str = Field(min_length=3, max_length=150)
     description: str | None = Field(None, max_length=2000)
     owner_id: int | None = Field(None, gt=0, description="Лише для admin; інакше власник - ви")
 
 
-class ProjectUpdate(BaseModel):
+class ProjectUpdate(InputModel):
     name: str | None = Field(None, min_length=3, max_length=150)
     description: str | None = Field(None, max_length=2000)
     owner_id: int | None = Field(None, gt=0)
@@ -91,7 +95,7 @@ class ProjectRead(ORMModel):
     tasks_count: int
 
 
-class TaskCreate(BaseModel):
+class TaskCreate(InputModel):
     title: str = Field(min_length=3, max_length=200)
     description: str | None = Field(None, max_length=5000)
     status: TaskStatus = TaskStatus.todo
@@ -100,7 +104,7 @@ class TaskCreate(BaseModel):
     due_date: date | None = None
 
 
-class TaskUpdate(BaseModel):
+class TaskUpdate(InputModel):
     title: str | None = Field(None, min_length=3, max_length=200)
     description: str | None = Field(None, max_length=5000)
     status: TaskStatus | None = None
@@ -126,7 +130,7 @@ class ProjectDetail(ProjectRead):
     tasks: list[TaskRead]
 
 
-class CommentCreate(BaseModel):
+class CommentCreate(InputModel):
     body: str = Field(min_length=1, max_length=2000)
 
 
