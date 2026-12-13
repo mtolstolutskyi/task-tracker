@@ -11,6 +11,7 @@ from app.repositories import (
 )
 from app.repositories.repos import TaskFilter
 from app.schemas import CommentCreate, TaskCreate, TaskUpdate
+from app.storage import LocalStorage
 
 
 class TaskService:
@@ -20,11 +21,13 @@ class TaskService:
         projects: ProjectRepository,
         users: UserRepository,
         comments: CommentRepository,
+        storage: LocalStorage,
     ):
         self.repo = repo
         self.projects = projects
         self.users = users
         self.comments = comments
+        self.storage = storage
 
     def list_tasks(
         self, project_id: int, flt: TaskFilter, params: PageParams, sort: str | None
@@ -61,7 +64,11 @@ class TaskService:
         return self.get_task(task_id)
 
     def delete_task(self, task_id: int) -> None:
-        self.repo.delete(self.get_task(task_id))
+        task = self.get_task(task_id)
+        keys = [a.storage_key for a in task.attachments]
+        self.repo.delete(task)
+        for key in keys:
+            self.storage.delete(key)
 
     def list_comments(self, task_id: int) -> list[Comment]:
         self.get_task(task_id)

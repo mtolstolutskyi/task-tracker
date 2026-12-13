@@ -109,6 +109,30 @@ class ProjectBrief(ORMModel):
     name: str
 
 
+class AttachmentRead(ORMModel):
+    id: int
+    task_id: int
+    filename: str
+    content_type: str
+    size: int
+    created_at: datetime
+
+
 class TaskDetail(TaskRead):
     project: ProjectBrief
     comments: list[CommentRead]
+    attachments: list[AttachmentRead]
+
+
+class FieldError(BaseModel):
+    field: str
+    message: str
+
+
+class Problem(BaseModel):
+    type: str = Field(examples=["/problems/not-found"])
+    title: str = Field(examples=["Not Found"])
+    status: int = Field(examples=[404])
+    detail: str = Field(examples=["Task 9999 not found"])
+    instance: str = Field(examples=["/tasks/9999"])
+    errors: list[FieldError] | None = None

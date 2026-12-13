@@ -4,7 +4,7 @@ from datetime import date
 from sqlalchemy import case, exists, or_, select
 from sqlalchemy.orm import joinedload, selectinload
 
-from app.models import Comment, Project, Task, TaskPriority, TaskStatus, User, UserRole
+from app.models import Attachment, Comment, Project, Task, TaskPriority, TaskStatus, User, UserRole
 from app.pagination import PageParams
 from app.repositories.base import BaseRepository
 from app.sorting import apply_sort
@@ -128,6 +128,7 @@ class TaskRepository(BaseRepository[Task]):
                 joinedload(Task.assignee),
                 joinedload(Task.project),
                 selectinload(Task.comments).joinedload(Comment.author),
+                selectinload(Task.attachments),
             )
         )
         return self.session.scalar(stmt)
@@ -142,5 +143,21 @@ class CommentRepository(BaseRepository[Comment]):
             .where(Comment.task_id == task_id)
             .options(joinedload(Comment.author))
             .order_by(Comment.created_at, Comment.id)
+        )
+        return list(self.session.scalars(stmt))
+
+
+class AttachmentRepository(BaseRepository[Attachment]):
+    model = Attachment
+
+    def list_for_task(self, task_id: int) -> list[Attachment]:
+        stmt = select(Attachment).where(Attachment.task_id == task_id).order_by(Attachment.id)
+        return list(self.session.scalars(stmt))
+
+    def keys_for_project(self, project_id: int) -> list[str]:
+        stmt = (
+            select(Attachment.storage_key)
+            .join(Task, Task.id == Attachment.task_id)
+            .where(Task.project_id == project_id)
         )
         return list(self.session.scalars(stmt))
