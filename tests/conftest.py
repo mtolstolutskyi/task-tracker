@@ -12,6 +12,8 @@ from app.config import settings
 from app.database import get_session, get_session_factory
 from app.integrations.holidays import HolidayClient, get_holiday_client
 from app.main import app
+from app.models import User, UserRole
+from app.security import hash_password
 from app.storage import LocalStorage, get_storage
 
 
@@ -88,13 +90,14 @@ def holidays(calendar):
 
 
 @pytest.fixture
-def client(session_factory, storage, holidays, tmp_path, monkeypatch):
+def api(session_factory, storage, holidays, tmp_path, monkeypatch):
     def override():
         with session_factory() as session:
             yield session
 
     monkeypatch.setattr(settings, "report_dir", str(tmp_path / "reports"))
     monkeypatch.setattr(settings, "report_delay_seconds", 0.0)
+    monkeypatch.setattr(settings, "bcrypt_rounds", 4)
     app.dependency_overrides[get_session] = override
     app.dependency_overrides[get_session_factory] = lambda: session_factory
     app.dependency_overrides[get_storage] = lambda: storage
@@ -104,10 +107,45 @@ def client(session_factory, storage, holidays, tmp_path, monkeypatch):
     app.dependency_overrides.clear()
 
 
+ADMIN_EMAIL = "admin@example.com"
+PASSWORD = "Secret123"
+
+
+def login(api, email, password=PASSWORD):
+    response = api.post("/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def bearer(tokens):
+    return {"Authorization": f"Bearer {tokens['access_token']}"}
+
+
+@pytest.fixture
+def admin(session_factory, api):
+    with session_factory() as session:
+        user = User(
+            email=ADMIN_EMAIL,
+            full_name="Admin",
+            role=UserRole.admin,
+            password_hash=hash_password(PASSWORD),
+        )
+        session.add(user)
+        session.commit()
+        return user.id
+
+
+@pytest.fixture
+def client(api, admin):
+    api.headers.update(bearer(login(api, ADMIN_EMAIL)))
+    return api
+
+
 @pytest.fixture
 def owner(client):
     return client.post(
-        "/users", json={"email": "pm@example.com", "full_name": "Project Manager"}
+        "/users",
+        json={"email": "pm@example.com", "full_name": "Project Manager", "password": PASSWORD},
     ).json()
 
 

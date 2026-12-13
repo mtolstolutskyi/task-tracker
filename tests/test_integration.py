@@ -10,16 +10,23 @@ def test_tables_are_created_by_migrations(db):
 
 def test_create_user_is_stored(client, db):
     response = client.post(
-        "/users", json={"email": "new@example.com", "full_name": "New User", "role": "member"}
+        "/users",
+        json={
+            "email": "new@example.com",
+            "full_name": "New User",
+            "role": "member",
+            "password": "Secret123",
+        },
     )
     assert response.status_code == 201
     stored = db.get(User, response.json()["id"])
     assert stored.email == "new@example.com" and stored.role == "member"
+    assert stored.password_hash.startswith("$2b$") and "Secret123" not in stored.password_hash
 
 
 def test_failed_validation_does_not_write(client, db):
     client.post("/users", json={"email": "bad", "full_name": "X"})
-    assert db.scalar(select(func.count(User.id))) == 0
+    assert db.scalar(select(func.count(User.id))) == 1
 
 
 def test_update_task_changes_row(client, db, task):
@@ -30,7 +37,7 @@ def test_update_task_changes_row(client, db, task):
 
 
 def test_delete_project_cascades(client, db, project, owner, task):
-    client.post(f"/tasks/{task['id']}/comments", json={"author_id": owner["id"], "body": "Hi"})
+    client.post(f"/tasks/{task['id']}/comments", json={"body": "Hi"})
     assert client.delete(f"/projects/{project['id']}").status_code == 204
     assert db.get(Project, project["id"]) is None
     assert db.scalar(select(func.count(Task.id))) == 0
