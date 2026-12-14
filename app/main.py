@@ -9,7 +9,7 @@ from app.deps import current_user
 from app.docs import DESCRIPTION, TAGS, problems
 from app.errors import register_error_handlers
 from app.jobs import job_queue
-from app.middleware import JWTAuthMiddleware, SecurityHeadersMiddleware
+from app.middleware import BodySizeLimitMiddleware, JWTAuthMiddleware, SecurityHeadersMiddleware
 from app.routers import attachments, auth, calendar, health, projects, reports, tasks, users
 
 
@@ -22,7 +22,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.6.0",
+    version="0.7.0",
     description=DESCRIPTION,
     openapi_tags=TAGS,
     contact={"name": "Толстолуцький Михайло, КН-41Ф"},
@@ -42,6 +42,7 @@ app.add_middleware(
     expose_headers=["Location", "Content-Disposition"],
     max_age=600,
 )
+app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
 app.add_middleware(SecurityHeadersMiddleware)
 if settings.force_https:
     app.add_middleware(HTTPSRedirectMiddleware)

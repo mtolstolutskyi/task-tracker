@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     external_retries: int = 2
     holidays_cache_ttl: int = 24 * 3600
     jwt_secret: SecretStr = SecretStr(DEV_JWT_SECRET)
+    jwt_secret_previous: SecretStr | None = None
     jwt_algorithm: str = "HS256"
     jwt_issuer: str = "task-tracker"
     access_token_minutes: int = 15
@@ -34,6 +35,14 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     force_https: bool = False
     hsts_seconds: int = 31536000
+    max_request_mb: int = 6
+    github_client_id: str | None = None
+    github_client_secret: SecretStr | None = None
+    github_redirect_uri: str = "http://127.0.0.1:8000/auth/github/callback"
+    github_authorize_url: str = "https://github.com/login/oauth/authorize"
+    github_token_url: str = "https://github.com/login/oauth/access_token"
+    github_api_url: str = "https://api.github.com"
+    oauth_state_minutes: int = 10
 
     @model_validator(mode="after")
     def check_prod(self) -> "Settings":
@@ -50,6 +59,21 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def github_enabled(self) -> bool:
+        return bool(self.github_client_id and self.github_client_secret)
+
+    @property
+    def jwt_keys(self) -> list[str]:
+        keys = [self.jwt_secret.get_secret_value()]
+        if self.jwt_secret_previous:
+            keys.append(self.jwt_secret_previous.get_secret_value())
+        return keys
+
+    @property
+    def max_request_bytes(self) -> int:
+        return self.max_request_mb * 1024 * 1024
 
     @property
     def max_upload_bytes(self) -> int:

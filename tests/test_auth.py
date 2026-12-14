@@ -125,7 +125,7 @@ def test_comment_author_comes_from_token(api, admin, session_factory):
     ).json()
     comment = api.post(
         f"/tasks/{task['id']}/comments",
-        json={"body": "Mine", "author_id": admin},
+        json={"body": "Mine"},
         headers=bearer(member),
     ).json()
     assert comment["author"]["email"] == "member@example.com"

@@ -4,10 +4,12 @@ from sqlalchemy.orm import Session
 
 from app.database import get_session
 from app.errors import ForbiddenError, UnauthorizedError
+from app.integrations.github import GitHubOAuth, get_github_oauth
 from app.models import User, UserRole
 from app.repositories import (
     AttachmentRepository,
     CommentRepository,
+    OAuthAccountRepository,
     ProjectRepository,
     RefreshTokenRepository,
     TaskRepository,
@@ -15,6 +17,7 @@ from app.repositories import (
 )
 from app.services.attachments import AttachmentService
 from app.services.auth import AuthService
+from app.services.oauth import OAuthService
 from app.services.projects import ProjectService
 from app.services.tasks import TaskService
 from app.services.users import UserService
@@ -56,6 +59,14 @@ bearer = HTTPBearer(auto_error=False, description="Access-токен з POST /au
 
 def get_auth_service(session: Session = Depends(get_session)) -> AuthService:
     return AuthService(UserRepository(session), RefreshTokenRepository(session))
+
+
+def get_oauth_service(
+    session: Session = Depends(get_session),
+    github: GitHubOAuth = Depends(get_github_oauth),
+    auth: AuthService = Depends(get_auth_service),
+) -> OAuthService:
+    return OAuthService(github, UserRepository(session), OAuthAccountRepository(session), auth)
 
 
 def get_claims(

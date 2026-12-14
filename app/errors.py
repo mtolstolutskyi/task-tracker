@@ -1,3 +1,5 @@
+import logging
+import uuid
 from http import HTTPStatus
 
 from fastapi import FastAPI, Request
@@ -6,6 +8,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 PROBLEM_JSON = "application/problem+json"
+logger = logging.getLogger("app.errors")
 
 
 class AppError(Exception):
@@ -27,6 +30,11 @@ class UnauthorizedError(AppError):
 class ForbiddenError(AppError):
     status_code = 403
     error_type = "forbidden"
+
+
+class RequestTooLargeError(AppError):
+    status_code = 413
+    error_type = "request-too-large"
 
 
 class NotFoundError(AppError):
@@ -85,7 +93,21 @@ async def http_error_handler(request: Request, exc: StarletteHTTPException) -> J
 
 
 async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    return problem(request, 500, "internal-error", "Unexpected server error")
+    error_id = uuid.uuid4().hex[:12]
+    logger.error(
+        "Unhandled error %s on %s %s",
+        error_id,
+        request.method,
+        request.url.path,
+        exc_info=(type(exc), exc, exc.__traceback__),
+    )
+    return problem(
+        request,
+        500,
+        "internal-error",
+        "Unexpected server error. Tell support the error id.",
+        error_id=error_id,
+    )
 
 
 def register_error_handlers(app: FastAPI) -> None:

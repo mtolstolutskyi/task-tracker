@@ -1,6 +1,7 @@
 from app.repositories.repos import (
     AttachmentRepository,
     CommentRepository,
+    OAuthAccountRepository,
     ProjectRepository,
     RefreshTokenRepository,
     TaskRepository,
@@ -10,6 +11,7 @@ from app.repositories.repos import (
 __all__ = [
     "AttachmentRepository",
     "CommentRepository",
+    "OAuthAccountRepository",
     "ProjectRepository",
     "RefreshTokenRepository",
     "TaskRepository",

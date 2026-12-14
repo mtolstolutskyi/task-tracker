@@ -2,7 +2,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
 from app.config import settings
-from app.errors import UnauthorizedError, problem
+from app.errors import RequestTooLargeError, UnauthorizedError, problem
 from app.security import decode_token
 
 PUBLIC_PATHS = {
@@ -14,6 +14,8 @@ PUBLIC_PATHS = {
     "/auth/register",
     "/auth/login",
     "/auth/refresh",
+    "/auth/github/login",
+    "/auth/github/callback",
 }
 
 
@@ -62,3 +64,57 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         if request.url.scheme == "https" or settings.force_https:
             headers["Strict-Transport-Security"] = f"max-age={settings.hsts_seconds}"
         return response
+
+
+class BodySizeLimitMiddleware:
+    def __init__(self, app, max_bytes: int):
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        request = Request(scope)
+        length = request.headers.get("content-length")
+        if length and length.isdigit() and int(length) > self.max_bytes:
+            error = RequestTooLargeError(self.message)
+            response = problem(request, error.status_code, error.error_type, error.detail)
+            return await response(scope, receive, send)
+        received = 0
+        exceeded = False
+        answered = False
+
+        async def limited_receive():
+            nonlocal received, exceeded
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.max_bytes:
+                    exceeded = True
+                    raise RequestTooLargeError(self.message)
+            return message
+
+        async def reply_too_large():
+            nonlocal answered
+            if not answered:
+                answered = True
+                error = RequestTooLargeError(self.message)
+                response = problem(request, error.status_code, error.error_type, error.detail)
+                await response(scope, receive, send)
+
+        async def guarded_send(message):
+            if exceeded:
+                await reply_too_large()
+                return
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, guarded_send)
+        except Exception:
+            if not exceeded:
+                raise
+            await reply_too_large()
+
+    @property
+    def message(self) -> str:
+        return f"Request body is larger than {self.max_bytes // (1024 * 1024)} MB"

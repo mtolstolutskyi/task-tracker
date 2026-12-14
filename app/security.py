@@ -44,6 +44,10 @@ def _encode(claims: dict, lifetime: timedelta) -> tuple[str, datetime]:
     return token, expires
 
 
+def encode_signed(claims: dict, lifetime: timedelta) -> str:
+    return _encode(claims, lifetime)[0]
+
+
 def create_access_token(user_id: int, role: str, session_id: str) -> tuple[str, datetime]:
     claims = {"sub": str(user_id), "role": role, "sid": session_id, "type": "access"}
     return _encode(claims, timedelta(minutes=settings.access_token_minutes))
@@ -54,12 +58,21 @@ def create_refresh_token(user_id: int, jti: str) -> tuple[str, datetime]:
     return _encode(claims, timedelta(days=settings.refresh_token_days))
 
 
+def _decode_with_keys(token: str, **options) -> dict:
+    keys = settings.jwt_keys
+    for index, key in enumerate(keys):
+        try:
+            return jwt.decode(token, key, algorithms=[settings.jwt_algorithm], **options)
+        except jwt.InvalidSignatureError:
+            if index == len(keys) - 1:
+                raise
+    raise jwt.InvalidTokenError("no keys")
+
+
 def decode_token(token: str, expected_type: str) -> dict:
     try:
-        claims = jwt.decode(
+        claims = _decode_with_keys(
             token,
-            settings.jwt_secret.get_secret_value(),
-            algorithms=[settings.jwt_algorithm],
             issuer=settings.jwt_issuer,
             options={"require": ["exp", "iat", "sub", "jti", "type"]},
         )

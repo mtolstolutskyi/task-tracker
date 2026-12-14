@@ -19,8 +19,10 @@ router = APIRouter(prefix="/users", tags=["users"])
 )
 def list_users(
     role: UserRole | None = Query(None, description="Фільтр за роллю"),
-    q: str | None = Query(None, min_length=2, description="Пошук за іменем або email"),
-    sort: str | None = Query(None, description="Напр.: full_name, -created_at"),
+    q: str | None = Query(
+        None, min_length=2, max_length=100, description="Пошук за іменем або email"
+    ),
+    sort: str | None = Query(None, max_length=100, description="Напр.: full_name, -created_at"),
     params: PageParams = Depends(page_params),
     service: UserService = Depends(get_user_service),
 ):
