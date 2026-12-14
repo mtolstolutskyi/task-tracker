@@ -1,5 +1,6 @@
 import shutil
 
+import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -7,7 +8,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
-from app.database import get_session
+from app.config import settings
+from app.database import get_session, get_session_factory
+from app.integrations.holidays import HolidayClient, get_holiday_client
 from app.main import app
 from app.storage import LocalStorage, get_storage
 
@@ -51,14 +54,51 @@ def storage(tmp_path):
     return LocalStorage(tmp_path / "uploads")
 
 
+class FakeCalendar:
+    def __init__(self):
+        self.calls = 0
+        self.mode = "ok"
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.calls += 1
+        if self.mode == "timeout":
+            raise httpx.ReadTimeout("timed out", request=request)
+        if self.mode == "error":
+            return httpx.Response(502)
+        year = request.url.path.split("/")[-2]
+        return httpx.Response(
+            200,
+            json=[
+                {"date": f"{year}-01-01", "name": "New Year's Day", "localName": "Новий Рік"},
+                {"date": f"{year}-12-25", "name": "Christmas Day", "localName": "Різдво"},
+            ],
+        )
+
+
 @pytest.fixture
-def client(session_factory, storage):
+def calendar():
+    return FakeCalendar()
+
+
+@pytest.fixture
+def holidays(calendar):
+    return HolidayClient(
+        "https://calendar.test/api/v3", "UA", 1.0, 2, 60, transport=httpx.MockTransport(calendar)
+    )
+
+
+@pytest.fixture
+def client(session_factory, storage, holidays, tmp_path, monkeypatch):
     def override():
         with session_factory() as session:
             yield session
 
+    monkeypatch.setattr(settings, "report_dir", str(tmp_path / "reports"))
+    monkeypatch.setattr(settings, "report_delay_seconds", 0.0)
     app.dependency_overrides[get_session] = override
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
     app.dependency_overrides[get_storage] = lambda: storage
+    app.dependency_overrides[get_holiday_client] = lambda: holidays
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
