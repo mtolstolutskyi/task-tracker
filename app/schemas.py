@@ -73,7 +73,7 @@ class UserRead(ORMModel):
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=3, max_length=150)
     description: str | None = Field(None, max_length=2000)
-    owner_id: int = Field(gt=0)
+    owner_id: int | None = Field(None, gt=0, description="Лише для admin; інакше власник - ви")
 
 
 class ProjectUpdate(BaseModel):

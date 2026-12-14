@@ -54,6 +54,9 @@ uvicorn app.main:app --reload
 | `ACCESS_TOKEN_MINUTES` | час життя access-токена, хв | `15` |
 | `REFRESH_TOKEN_DAYS` | час життя refresh-токена, днів | `7` |
 | `BCRYPT_ROUNDS` | вартість хешування bcrypt | `12` |
+| `CORS_ORIGINS` | дозволені джерела клієнта через кому (у `prod` без `*`) | `http://localhost:5173,http://127.0.0.1:5173` |
+| `FORCE_HTTPS` | перенаправляти HTTP на HTTPS і завжди віддавати HSTS | `false` |
+| `HSTS_SECONDS` | `max-age` для `Strict-Transport-Security` | `31536000` |
 
 Запуск у режимі prod: `$env:APP_ENV="prod"; uvicorn app.main:app`, налаштування беруться з `.env.prod`.
 
@@ -90,7 +93,8 @@ app/
   reports.py        формування CSV-звіту по проєкту
   integrations/     клієнт зовнішнього сервісу свят
   security.py       хешування паролів, створення і перевірка JWT
-  middleware.py     перевірка access-токена для кожного запиту
+  middleware.py     перевірка access-токена, заголовки безпеки
+  permissions.py    правила доступу до проєктів і задач
 migrations/         міграції Alembic
 docs/               ER-діаграма
 scripts/            демо-дані і перевірка N+1
@@ -248,3 +252,45 @@ N+1: `python -m scripts.n_plus_one` виводить список проєкті
 - вихід відкликає весь сеанс, тому перестають діяти і access-, і refresh-токен цього входу; інші входи того самого користувача (інші пристрої) працюють далі
 - автор коментаря тепер береться з токена, а не з тіла запиту
 - у Swagger UI токен вводиться кнопкою Authorize
+
+### Етап 6. Авторизація та захист від типових атак
+
+Рольова модель (RBAC) і перевірка належності ресурсу:
+
+| Дія | admin | project_manager | member |
+|---|---|---|---|
+| читати користувачів, проєкти, задачі, коментарі | так | так | так |
+| створити, видалити користувача; змінити роль | так | ні | ні |
+| змінити власний профіль (ім'я, email) | так | так | так |
+| створити проєкт | так (може призначити власника) | так (власник - він сам) | ні |
+| змінити, видалити проєкт; створити, видалити задачу | так | лише власник проєкту | ні |
+| змінити задачу | так | власник проєкту | виконавець - лише `status` |
+| долучити файл | так | власник проєкту | виконавець задачі |
+| видалити файл, запустити звіт | так | власник проєкту | ні |
+| додати коментар | так | так | так |
+| видалити коментар | так | автор або власник проєкту | автор |
+
+- `require_roles(...)` - залежність для перевірки ролі на рівні ендпоінту, `permissions.py` - перевірка належності ресурсу в сервісах
+- 401 - немає токена, токен недійсний або сеанс завершено (з `WWW-Authenticate: Bearer`); 403 - користувач відомий, але прав не вистачає; обидві відповіді у форматі RFC 7807
+- власником проєкту може бути лише `project_manager` або `admin`
+
+CSRF: захист не потрібен для цього API, і ось чому. CSRF працює, коли браузер сам додає до підробленого запиту облікові дані (cookie). Тут API не використовує cookie для автентифікації: токен передається лише в заголовку `Authorization`, який браузер не підставляє автоматично, а сторонній сайт не може його прочитати чи встановити для чужого домену. Крім того, CORS дозволяє тільки перелічені джерела і `allow_credentials=False`. Якщо колись токен переїде в cookie, потрібні будуть `SameSite=Strict` і CSRF-токен.
+
+CORS: `CORSMiddleware` дозволяє лише джерела з `CORS_ORIGINS`, методи `GET, POST, PATCH, DELETE`, заголовки `Authorization, Content-Type`, віддає клієнту `Location` і `Content-Disposition`. Запит з іншого джерела не отримує `Access-Control-Allow-Origin`, preflight відхиляється (400).
+
+Заголовки безпеки на кожній відповіді: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Content-Security-Policy: default-src 'none'` (крім сторінок документації), `Cache-Control: no-store` для `/auth/*`, `Strict-Transport-Security` для HTTPS.
+
+Інші вразливості OWASP:
+
+- SQL-ін'єкції: усі запити через параметри SQLAlchemy, поле сортування береться лише з білого списку, символи `%` і `_` у пошуку `q` екрануються
+- XSS: API віддає тільки JSON, `nosniff` і CSP не дають браузеру виконати відповідь як сторінку; назва файлу в `Content-Disposition` кодується Starlette
+
+HTTPS. Локально з самопідписаним сертифікатом (OpenSSL є в Git for Windows):
+
+```powershell
+mkdir certs
+& "C:\Program Files\Git\usr\bin\openssl.exe" req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=localhost" -keyout certs\key.pem -out certs\cert.pem
+uvicorn app.main:app --port 8443 --ssl-keyfile certs\key.pem --ssl-certfile certs\cert.pem
+```
+
+У продакшні TLS зазвичай завершує reverse proxy (nginx, Caddy), тоді застосунок запускається з `--proxy-headers --forwarded-allow-ips=<адреса проксі>`, а `FORCE_HTTPS=true` вмикає перенаправлення HTTP на HTTPS і HSTS.

@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, Query, status
 
-from app.deps import get_user_service
+from app.deps import current_user, get_user_service, require_roles
 from app.docs import problems
-from app.models import UserRole
+from app.models import User, UserRole
 from app.pagination import Page, PageParams, page_params
 from app.repositories.repos import UserFilter
 from app.schemas import UserCreate, UserRead, UserUpdate
@@ -33,10 +33,11 @@ def list_users(
     response_model=UserRead,
     status_code=status.HTTP_201_CREATED,
     summary="Створити користувача",
-    responses=problems(409, 422),
+    responses=problems(403, 409, 422),
+    dependencies=[Depends(require_roles(UserRole.admin))],
 )
 def create_user(data: UserCreate, service: UserService = Depends(get_user_service)):
-    """Email має бути унікальним, інакше 409."""
+    """Тільки admin. Email має бути унікальним, інакше 409."""
     return service.create_user(data)
 
 
@@ -51,19 +52,25 @@ def get_user(user_id: int, service: UserService = Depends(get_user_service)):
     "/{user_id}",
     response_model=UserRead,
     summary="Змінити користувача",
-    responses=problems(404, 409, 422),
+    responses=problems(403, 404, 409, 422),
 )
-def update_user(user_id: int, data: UserUpdate, service: UserService = Depends(get_user_service)):
-    """Змінюються лише передані поля."""
-    return service.update_user(user_id, data)
+def update_user(
+    user_id: int,
+    data: UserUpdate,
+    actor: User = Depends(current_user),
+    service: UserService = Depends(get_user_service),
+):
+    """Admin змінює будь-кого. Інші - лише власне ім'я та email, роль змінити не можуть."""
+    return service.update_user(user_id, data, actor)
 
 
 @router.delete(
     "/{user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Видалити користувача",
-    responses=problems(404, 409),
+    responses=problems(403, 404, 409),
+    dependencies=[Depends(require_roles(UserRole.admin))],
 )
 def delete_user(user_id: int, service: UserService = Depends(get_user_service)):
-    """Користувача, який володіє проєктами або писав коментарі, видалити не можна (409)."""
+    """Тільки admin. Користувача з проєктами або коментарями видалити не можна (409)."""
     service.delete_user(user_id)

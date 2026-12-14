@@ -1,6 +1,7 @@
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
+from app.config import settings
 from app.errors import UnauthorizedError, problem
 from app.security import decode_token
 
@@ -40,3 +41,24 @@ def bearer_token(request: Request) -> str:
     if scheme.lower() != "bearer" or not token.strip():
         raise UnauthorizedError("Authorization header must be 'Bearer <token>'")
     return token.strip()
+
+
+DOCS_PATHS = ("/docs", "/redoc")
+API_CSP = "default-src 'none'; frame-ancestors 'none'"
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        headers = response.headers
+        headers["X-Content-Type-Options"] = "nosniff"
+        headers["X-Frame-Options"] = "DENY"
+        headers["Referrer-Policy"] = "no-referrer"
+        headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        if not request.url.path.startswith(DOCS_PATHS):
+            headers["Content-Security-Policy"] = API_CSP
+        if request.url.path.startswith("/auth/"):
+            headers["Cache-Control"] = "no-store"
+        if request.url.scheme == "https" or settings.force_https:
+            headers["Strict-Transport-Security"] = f"max-age={settings.hsts_seconds}"
+        return response

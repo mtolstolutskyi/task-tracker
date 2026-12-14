@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     access_token_minutes: int = 15
     refresh_token_days: int = 7
     bcrypt_rounds: int = 12
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    force_https: bool = False
+    hsts_seconds: int = 31536000
 
     @model_validator(mode="after")
     def check_prod(self) -> "Settings":
@@ -38,9 +41,15 @@ class Settings(BaseSettings):
             raise ValueError("JWT_SECRET must be at least 32 characters")
         if self.app_env == "prod" and self.sql_echo:
             raise ValueError("SQL_ECHO must be disabled in prod")
+        if self.app_env == "prod" and "*" in self.cors_origin_list:
+            raise ValueError("CORS_ORIGINS must list exact origins in prod")
         if self.app_env == "prod" and self.jwt_secret.get_secret_value() == DEV_JWT_SECRET:
             raise ValueError("Set JWT_SECRET for prod")
         return self
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     @property
     def max_upload_bytes(self) -> int:
