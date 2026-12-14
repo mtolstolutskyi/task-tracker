@@ -4,7 +4,20 @@ from datetime import date, timedelta
 from sqlalchemy import delete
 
 from app.database import SessionLocal
-from app.models import Comment, Project, Task, TaskPriority, TaskStatus, User, UserRole
+from app.models import (
+    Attachment,
+    Comment,
+    Project,
+    RefreshToken,
+    Task,
+    TaskPriority,
+    TaskStatus,
+    User,
+    UserRole,
+)
+from app.security import hash_password
+
+DEMO_PASSWORD = "Demo12345"
 
 USERS = [
     ("admin@example.com", "Олена Адміністратор", UserRole.admin),
@@ -44,9 +57,12 @@ TASKS = [
 def run() -> None:
     random.seed(41)
     with SessionLocal() as session:
-        for model in (Comment, Task, Project, User):
+        for model in (RefreshToken, Attachment, Comment, Task, Project, User):
             session.execute(delete(model))
-        users = [User(email=e, full_name=n, role=r) for e, n, r in USERS]
+        password_hash = hash_password(DEMO_PASSWORD)
+        users = [
+            User(email=e, full_name=n, role=r, password_hash=password_hash) for e, n, r in USERS
+        ]
         session.add_all(users)
         session.flush()
         managers = [u for u in users if u.role == UserRole.project_manager]
