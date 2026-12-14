@@ -1,15 +1,24 @@
 from app.errors import NotFoundError, UnprocessableError
 from app.models import Project
 from app.pagination import PageParams
-from app.repositories import ProjectRepository, UserRepository
+from app.repositories import AttachmentRepository, ProjectRepository, UserRepository
 from app.repositories.repos import ProjectFilter
 from app.schemas import ProjectCreate, ProjectUpdate
+from app.storage import LocalStorage
 
 
 class ProjectService:
-    def __init__(self, repo: ProjectRepository, users: UserRepository):
+    def __init__(
+        self,
+        repo: ProjectRepository,
+        users: UserRepository,
+        attachments: AttachmentRepository,
+        storage: LocalStorage,
+    ):
         self.repo = repo
         self.users = users
+        self.attachments = attachments
+        self.storage = storage
 
     def list_projects(
         self, flt: ProjectFilter, params: PageParams, sort: str | None
@@ -40,7 +49,11 @@ class ProjectService:
         return self.get_project(project_id)
 
     def delete_project(self, project_id: int) -> None:
-        self.repo.delete(self.get_project(project_id))
+        project = self.get_project(project_id)
+        keys = self.attachments.keys_for_project(project_id)
+        self.repo.delete(project)
+        for key in keys:
+            self.storage.delete(key)
 
     def _ensure_owner(self, owner_id: int) -> None:
         if self.users.get(owner_id) is None:
